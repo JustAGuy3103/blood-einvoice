@@ -1,5 +1,7 @@
 # einvoice
 
+[![Tests](https://github.com/JustAGuy3103/blood-einvoice/actions/workflows/test.yml/badge.svg)](https://github.com/JustAGuy3103/blood-einvoice/actions/workflows/test.yml)
+
 Read and check electronic invoices in [Blood](https://github.com/anomalyco/blood): the European
 standard EN 16931 and its German version, XRechnung.
 
@@ -57,6 +59,7 @@ Reading, checking and output do not know about each other, so most updates touch
 | Read another field | `lib/model.blood`, then `lib/read_ubl.blood` and `lib/read_cii.blood` |
 | Support another XML format | a new `lib/read_*.blood`, plus one case in `lib/read.blood` |
 | Change the text or JSON output | `cli/report.blood` |
+| Test against newer official invoices | `version` and `folder` in `scripts/official-suite.sh` |
 | Move to a new Blood version | `toolchain` in `workspace.blood`, then `blood pkg update` and `blood rewrite --to X.Y.Z` |
 
 A rule is one entry:
@@ -76,9 +79,10 @@ Every rule has an invoice that breaks it, and a test fails if a new rule comes w
 To also run the official XRechnung examples, which must all pass:
 
 ```sh
-git clone --depth 1 https://github.com/itplr-kosit/xrechnung-testsuite
-find xrechnung-testsuite/src/3/test -name '*.xml' -exec ./build/einvoice check {} +
+scripts/official-suite.sh
 ```
+
+GitHub runs all of this on every push and pull request.
 
 ## License
 

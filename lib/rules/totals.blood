@@ -1,0 +1,128 @@
+/// EN 16931 rules that recalculate the invoice totals (BR-CO-10 to BR-CO-17).
+///
+/// A calculation is skipped when one of its inputs is missing or unreadable: the required-field and
+/// format rules already report that, and a second message would only distract.
+namespace einvoice
+
+priv fn total_rules() -> Vec<Rule> {
+    [
+        total("BR-CO-10", "The sum of line net amounts (BT-106) must match the lines", line_sum),
+        total("BR-CO-11", "The sum of allowances (BT-107) must match the document allowances", { i => optional_sum(i.totals.allowances, i.allowances) }),
+        total("BR-CO-12", "The sum of charges (BT-108) must match the document charges", { i => optional_sum(i.totals.charges, i.charges) }),
+        total("BR-CO-13", "Total without VAT (BT-109) = line total - allowances + charges", net_total),
+        total("BR-CO-14", "Total VAT (BT-110) must match the VAT breakdown", vat_total),
+        total("BR-CO-15", "Total with VAT (BT-112) = total without VAT + total VAT", gross_total),
+        total("BR-CO-16", "Amount due (BT-115) = total with VAT - paid amount + rounding", amount_due),
+        total("BR-CO-17", "VAT amount (BT-117) = taxable amount x rate, within 1.00", vat_amounts),
+    ]
+}
+
+priv fn total(id: str, summary: str, check: fn(Invoice) -> Vec<str>) -> Rule {
+    Rule { id: id.clone(), severity: .Error, scope: .En16931, summary: summary.clone(), check }
+}
+
+priv const TOO_LARGE: str = "the amounts are too large to calculate"
+
+priv fn line_sum(i: Invoice) -> Vec<str> {
+    try {
+        compare(i.totals.line_net, sum([l.net for l in i.lines])?)?
+    } catch { std.Overflow => [TOO_LARGE] }
+}
+
+/// The declared sum may be left out only when there is nothing to add up.
+priv fn optional_sum(declared: Amount, items: Vec<Amount>) -> Vec<str> {
+    try {
+        let calculated = sum(items)?
+        if declared is .Missing && !items.is_empty() {
+            return if calculated is .Value(c) { ["missing, calculated ${c.to_str()}"] } else { ["missing"] }
+        }
+        compare(declared, calculated)?
+    } catch { std.Overflow => [TOO_LARGE] }
+}
+
+priv fn net_total(i: Invoice) -> Vec<str> {
+    try {
+        let t = i.totals
+        let expected = plus(minus(t.line_net, or_zero(t.allowances))?, or_zero(t.charges))?
+        compare(t.net, expected)?
+    } catch { std.Overflow => [TOO_LARGE] }
+}
+
+priv fn vat_total(i: Invoice) -> Vec<str> {
+    if i.vat_groups.is_empty() { return [] }
+    try {
+        compare(i.totals.vat, sum([g.tax for g in i.vat_groups])?)?
+    } catch { std.Overflow => [TOO_LARGE] }
+}
+
+/// UBL must state the VAT total in the invoice currency. CII may leave it out when it is zero.
+priv fn gross_total(i: Invoice) -> Vec<str> {
+    if i.syntax is .Ubl && i.totals.vat.is_missing() { return ["no VAT total in the invoice currency"] }
+    try {
+        compare(i.totals.gross, plus(i.totals.net, or_zero(i.totals.vat))?)?
+    } catch { std.Overflow => [TOO_LARGE] }
+}
+
+/// The XRechnung extension adds payments collected for third parties (BR-DEX-09).
+priv fn amount_due(i: Invoice) -> Vec<str> {
+    try {
+        let t = i.totals
+        let open = plus(minus(t.gross, or_zero(t.paid))?, or_zero(t.rounding))?
+        compare(t.due, plus(open, sum(i.third_party_payments)?)?)?
+    } catch { std.Overflow => [TOO_LARGE] }
+}
+
+/// The official rule accepts a difference below 1.00 in UBL, and up to and including 1.00 in CII,
+/// because VAT may have been rounded line by line.
+priv fn vat_amounts(i: Invoice) -> Vec<str> {
+    let out: Vec<str> = []
+    let one = decimal.Decimal.ONE
+    for g in i.vat_groups {
+        let .Value(tax) = g.tax else { continue }
+        let .Value(base) = g.base else { continue }
+        let .Value(rate) = or_zero(g.rate) else { continue }
+        try {
+            let expected = base.abs().checked_mul(rate)?
+                .div_rounded(decimal.Decimal.ONE_HUNDRED, 2, .HalfAwayFromZero)?
+            let gap = tax.abs().checked_sub(expected)?.abs()
+            let fits = if i.syntax is .Ubl { gap < one } else { gap <= one }
+            if !fits {
+                out.push("category ${g.category} at ${rate.to_str()}%: declared ${tax.to_str()}, calculated ${expected.to_str()}")
+            }
+        } catch { std.Overflow | std.DivByZero | decimal.InvalidScale { .. } => out.push(TOO_LARGE.clone()) }
+    }
+    out
+}
+
+// Exact decimal arithmetic on amounts that may be missing. Anything unknown makes the result unknown.
+
+priv fn or_zero(a: Amount) -> Amount {
+    if a is .Missing { Amount.Value(decimal.Decimal.ZERO) } else { a }
+}
+
+priv fn plus(a: Amount, b: Amount) -> Amount fails { std.Overflow } {
+    let .Value(x) = a else { return .Missing }
+    let .Value(y) = b else { return .Missing }
+    .Value(x.checked_add(y)?)
+}
+
+priv fn minus(a: Amount, b: Amount) -> Amount fails { std.Overflow } {
+    let .Value(x) = a else { return .Missing }
+    let .Value(y) = b else { return .Missing }
+    .Value(x.checked_sub(y)?)
+}
+
+priv fn sum(items: Vec<Amount>) -> Amount fails { std.Overflow } {
+    let acc: Amount = .Value(decimal.Decimal.ZERO)
+    for a in items { acc = plus(acc, a)? }
+    acc
+}
+
+/// One finding when both sides are known and differ after rounding the calculation to cents.
+priv fn compare(declared: Amount, calculated: Amount) -> Vec<str> fails { std.Overflow } {
+    let .Value(d) = declared else { return [] }
+    let .Value(c) = calculated else { return [] }
+    // XPath rounds a tie towards positive infinity.
+    let r = c.round_dp_with(2, if c.is_negative() { .HalfTowardZero } else { .HalfAwayFromZero })?
+    if d == r { [] } else { ["declared ${d.to_str()}, calculated ${r.to_str()}"] }
+}

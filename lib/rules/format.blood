@@ -1,0 +1,47 @@
+/// Checks on the raw values, needed before any calculation makes sense. These are this library's
+/// own rules, so their ids start with `EINV`.
+namespace einvoice
+
+priv fn format_rules() -> Vec<Rule> {
+    [
+        Rule {
+            id: "EINV-01", severity: .Error, scope: .En16931,
+            summary: "Amounts, quantities and rates must be plain decimal numbers",
+            check: invalid_numbers,
+        },
+    ]
+}
+
+priv fn invalid_numbers(invoice: Invoice) -> Vec<str> {
+    let out: Vec<str> = []
+    let t = invoice.totals
+    note_invalid(mut out, t.line_net, "sum of line net amounts (BT-106)")
+    note_invalid(mut out, t.allowances, "sum of allowances (BT-107)")
+    note_invalid(mut out, t.charges, "sum of charges (BT-108)")
+    note_invalid(mut out, t.net, "total without VAT (BT-109)")
+    note_invalid(mut out, t.vat, "total VAT (BT-110)")
+    note_invalid(mut out, t.gross, "total with VAT (BT-112)")
+    note_invalid(mut out, t.paid, "paid amount (BT-113)")
+    note_invalid(mut out, t.rounding, "rounding amount (BT-114)")
+    note_invalid(mut out, t.due, "amount due (BT-115)")
+    for a in invoice.allowances { note_invalid(mut out, a, "allowance amount (BT-92)") }
+    for a in invoice.charges { note_invalid(mut out, a, "charge amount (BT-99)") }
+    for a in invoice.third_party_payments { note_invalid(mut out, a, "third party payment (BT-DEX-002)") }
+    for g in invoice.vat_groups {
+        note_invalid(mut out, g.base, "VAT taxable amount (BT-116)")
+        note_invalid(mut out, g.tax, "VAT tax amount (BT-117)")
+        note_invalid(mut out, g.rate, "VAT rate (BT-119)")
+    }
+    for i in 0..invoice.lines.len() {
+        let line = invoice.lines[i]
+        let label = line_label(line, i)
+        note_invalid(mut out, line.quantity, "$label: quantity (BT-129)")
+        note_invalid(mut out, line.net, "$label: net amount (BT-131)")
+        note_invalid(mut out, line.price, "$label: net price (BT-146)")
+    }
+    out
+}
+
+priv fn note_invalid(mut out: Vec<str>, amount: Amount, label: str) {
+    if amount is .Invalid { out.push(label.clone()) }
+}

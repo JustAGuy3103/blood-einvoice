@@ -1,0 +1,140 @@
+/// Every rule is proven by an invoice that breaks it. When you add a rule, add a row here: the
+/// last test fails for a rule without one.
+namespace einvoice
+
+/// Replacing `from` with `to` in the valid invoice must violate exactly `rules`.
+priv struct Broken {
+    rules: str
+    from: str
+    to: str
+}
+
+priv fn violated(source: str) -> str fails { ReadError } {
+    let ids: Vec<str> = []
+    for f in check(read(std.bytes.of_str(source))?) { ids.push(f.rule.clone()) }
+    std.text.join(ids, " ")
+}
+
+priv fn ubl_cases() -> Vec<Broken> {
+    [
+        Broken { rules: "EINV-01", from: r#"<cbc:PayableAmount currencyID="EUR">100.00</cbc:PayableAmount>"#, to: r#"<cbc:PayableAmount currencyID="EUR">100,00</cbc:PayableAmount>"# },
+        Broken { rules: "BR-01", from: r#"<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0</cbc:CustomizationID>"#, to: r#""# },
+        Broken { rules: "BR-02", from: r#"<cbc:ID>R-1</cbc:ID>"#, to: r#"<cbc:ID>  </cbc:ID>"# },
+        Broken { rules: "BR-03", from: r#"<cbc:IssueDate>2027-01-31</cbc:IssueDate>"#, to: r#""# },
+        Broken { rules: "BR-04", from: r#"<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>"#, to: r#""# },
+        Broken { rules: "BR-05 BR-CO-15", from: r#"<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>"#, to: r#""# },
+        Broken { rules: "BR-06", from: r#"<cbc:RegistrationName>Seller &amp; Co</cbc:RegistrationName>"#, to: r#""# },
+        Broken { rules: "BR-07", from: r#"<cbc:RegistrationName>Buyer</cbc:RegistrationName>"#, to: r#""# },
+        Broken { rules: "BR-08", from: r#"<cac:PostalAddress><cbc:CityName>Berlin</cbc:CityName><cbc:PostalZone>10115</cbc:PostalZone><cac:Country><cbc:IdentificationCode>DE</cbc:IdentificationCode></cac:Country></cac:PostalAddress>"#, to: r#""# },
+        Broken { rules: "BR-09", from: r#"<cbc:IdentificationCode>DE</cbc:IdentificationCode>"#, to: r#""# },
+        Broken { rules: "BR-10", from: r#"<cac:PostalAddress><cbc:CityName>Hamburg</cbc:CityName><cbc:PostalZone>20095</cbc:PostalZone><cac:Country><cbc:IdentificationCode>AT</cbc:IdentificationCode></cac:Country></cac:PostalAddress>"#, to: r#""# },
+        Broken { rules: "BR-11", from: r#"<cbc:IdentificationCode>AT</cbc:IdentificationCode>"#, to: r#""# },
+        Broken { rules: "BR-12", from: r#"<cbc:LineExtensionAmount currencyID="EUR">150.00</cbc:LineExtensionAmount>"#, to: r#""# },
+        Broken { rules: "BR-13", from: r#"<cbc:TaxExclusiveAmount currencyID="EUR">145.00</cbc:TaxExclusiveAmount>"#, to: r#""# },
+        Broken { rules: "BR-14", from: r#"<cbc:TaxInclusiveAmount currencyID="EUR">172.55</cbc:TaxInclusiveAmount>"#, to: r#""# },
+        Broken { rules: "BR-15", from: r#"<cbc:PayableAmount currencyID="EUR">100.00</cbc:PayableAmount>"#, to: r#""# },
+        Broken { rules: "BR-16 BR-CO-10", from: r#"  <cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="H87">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Chair</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine>
+  <cac:InvoiceLine><cbc:ID>2</cbc:ID><cbc:InvoicedQuantity unitCode="H87">1</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="EUR">50.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Lamp</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50.00</cbc:PriceAmount></cac:Price></cac:InvoiceLine>
+"#, to: r#""# },
+        Broken { rules: "BR-CO-18", from: r#"<cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">145.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">27.55</cbc:TaxAmount><cac:TaxCategory><cbc:ID>S</cbc:ID><cbc:Percent>19</cbc:Percent></cac:TaxCategory></cac:TaxSubtotal>"#, to: r#""# },
+        Broken { rules: "BR-21", from: r#"<cbc:ID>2</cbc:ID>"#, to: r#""# },
+        Broken { rules: "BR-22 BR-23", from: r#"<cbc:InvoicedQuantity unitCode="H87">1</cbc:InvoicedQuantity>"#, to: r#""# },
+        Broken { rules: "BR-23", from: r#"<cbc:InvoicedQuantity unitCode="H87">1"#, to: r#"<cbc:InvoicedQuantity>1"# },
+        Broken { rules: "BR-24", from: r#"<cbc:LineExtensionAmount currencyID="EUR">50.00</cbc:LineExtensionAmount>"#, to: r#""# },
+        Broken { rules: "BR-25", from: r#"<cbc:Name>Lamp</cbc:Name>"#, to: r#""# },
+        Broken { rules: "BR-26", from: r#"<cac:Item><cbc:Name>Lamp</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50.00</cbc:PriceAmount></cac:Price>"#, to: r#"<cac:Item><cbc:Name>Lamp</cbc:Name></cac:Item>"# },
+        Broken { rules: "BR-27", from: r#"<cac:Item><cbc:Name>Lamp</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50.00</cbc:PriceAmount>"#, to: r#"<cac:Item><cbc:Name>Lamp</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">-50.00</cbc:PriceAmount>"# },
+        Broken { rules: "BR-CO-10", from: r#"<cbc:LineExtensionAmount currencyID="EUR">50.00</cbc:LineExtensionAmount>"#, to: r#"<cbc:LineExtensionAmount currencyID="EUR">50.01</cbc:LineExtensionAmount>"# },
+        Broken { rules: "BR-CO-11", from: r#"<cbc:Amount currencyID="EUR">10.00</cbc:Amount>"#, to: r#"<cbc:Amount currencyID="EUR">10.01</cbc:Amount>"# },
+        Broken { rules: "BR-CO-12", from: r#"<cbc:Amount currencyID="EUR">5.00</cbc:Amount>"#, to: r#"<cbc:Amount currencyID="EUR">4.99</cbc:Amount>"# },
+        Broken { rules: "BR-CO-11 BR-CO-13", from: r#"<cbc:AllowanceTotalAmount currencyID="EUR">10.00</cbc:AllowanceTotalAmount>"#, to: r#""# },
+        Broken { rules: "BR-CO-13 BR-CO-15", from: r#"<cbc:TaxExclusiveAmount currencyID="EUR">145.00</cbc:TaxExclusiveAmount>"#, to: r#"<cbc:TaxExclusiveAmount currencyID="EUR">145.01</cbc:TaxExclusiveAmount>"# },
+        Broken { rules: "BR-CO-14 BR-CO-15", from: r#"<cac:TaxTotal><cbc:TaxAmount currencyID="EUR">27.55</cbc:TaxAmount>"#, to: r#"<cac:TaxTotal><cbc:TaxAmount currencyID="EUR">27.54</cbc:TaxAmount>"# },
+        Broken { rules: "BR-CO-15 BR-CO-16", from: r#"<cbc:TaxInclusiveAmount currencyID="EUR">172.55</cbc:TaxInclusiveAmount>"#, to: r#"<cbc:TaxInclusiveAmount currencyID="EUR">172.56</cbc:TaxInclusiveAmount>"# },
+        Broken { rules: "BR-CO-16", from: r#"<cbc:PayableAmount currencyID="EUR">100.00</cbc:PayableAmount>"#, to: r#"<cbc:PayableAmount currencyID="EUR">99.99</cbc:PayableAmount>"# },
+        Broken { rules: "BR-CO-17", from: r#"<cbc:Percent>19</cbc:Percent>"#, to: r#"<cbc:Percent>7</cbc:Percent>"# },
+        Broken { rules: "BR-DE-1", from: r#"<cac:PaymentMeans><cbc:PaymentMeansCode>58</cbc:PaymentMeansCode></cac:PaymentMeans>"#, to: r#""# },
+        Broken { rules: "BR-DE-2", from: r#"<cac:Contact><cbc:Name>Sam</cbc:Name><cbc:Telephone>030 1234</cbc:Telephone><cbc:ElectronicMail>sam@example.com</cbc:ElectronicMail></cac:Contact>"#, to: r#""# },
+        Broken { rules: "BR-DE-3", from: r#"<cbc:CityName>Berlin</cbc:CityName>"#, to: r#""# },
+        Broken { rules: "BR-DE-4", from: r#"<cbc:PostalZone>10115</cbc:PostalZone>"#, to: r#""# },
+        Broken { rules: "BR-DE-5", from: r#"<cbc:Name>Sam</cbc:Name>"#, to: r#""# },
+        Broken { rules: "BR-DE-6", from: r#"<cbc:Telephone>030 1234</cbc:Telephone>"#, to: r#""# },
+        Broken { rules: "BR-DE-7", from: r#"<cbc:ElectronicMail>sam@example.com</cbc:ElectronicMail>"#, to: r#""# },
+        Broken { rules: "BR-DE-8", from: r#"<cbc:CityName>Hamburg</cbc:CityName>"#, to: r#""# },
+        Broken { rules: "BR-DE-9", from: r#"<cbc:PostalZone>20095</cbc:PostalZone>"#, to: r#""# },
+        Broken { rules: "BR-CO-17 BR-DE-14", from: r#"<cbc:Percent>19</cbc:Percent>"#, to: r#""# },
+        Broken { rules: "BR-DE-15", from: r#"<cbc:BuyerReference>PO-7</cbc:BuyerReference>"#, to: r#""# },
+        Broken { rules: "BR-DE-17", from: r#"<cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>"#, to: r#"<cbc:InvoiceTypeCode>383</cbc:InvoiceTypeCode>"# },
+        Broken { rules: "BR-DE-21", from: r#"xrechnung_3.0"#, to: r#"xrechnung_2.3"# },
+    ]
+}
+
+priv fn cii_cases() -> Vec<Broken> {
+    [
+        Broken { rules: "EINV-01", from: r#"<ram:DuePayableAmount>100.00</ram:DuePayableAmount>"#, to: r#"<ram:DuePayableAmount>1e2</ram:DuePayableAmount>"# },
+        Broken { rules: "BR-02", from: r#"<ram:ID>R-1</ram:ID>"#, to: r#""# },
+        Broken { rules: "BR-CO-10", from: r#"<ram:LineTotalAmount>50.00</ram:LineTotalAmount>"#, to: r#"<ram:LineTotalAmount>51.00</ram:LineTotalAmount>"# },
+        Broken { rules: "BR-CO-11", from: r#"<ram:ActualAmount>10.00</ram:ActualAmount>"#, to: r#"<ram:ActualAmount>11.00</ram:ActualAmount>"# },
+        Broken { rules: "BR-CO-12", from: r#"<ram:ActualAmount>5.00</ram:ActualAmount>"#, to: r#"<ram:ActualAmount>6.00</ram:ActualAmount>"# },
+        Broken { rules: "BR-CO-13 BR-CO-15", from: r#"<ram:TaxBasisTotalAmount>145.00</ram:TaxBasisTotalAmount>"#, to: r#"<ram:TaxBasisTotalAmount>146.00</ram:TaxBasisTotalAmount>"# },
+        Broken { rules: "BR-CO-14 BR-CO-15", from: r#"<ram:TaxTotalAmount currencyID="EUR">27.55"#, to: r#"<ram:TaxTotalAmount currencyID="EUR">27.50"# },
+        Broken { rules: "BR-CO-15 BR-CO-16", from: r#"<ram:GrandTotalAmount>172.55</ram:GrandTotalAmount>"#, to: r#"<ram:GrandTotalAmount>170.00</ram:GrandTotalAmount>"# },
+        Broken { rules: "BR-CO-16", from: r#"<ram:TotalPrepaidAmount>72.56</ram:TotalPrepaidAmount>"#, to: r#""# },
+        Broken { rules: "BR-CO-17", from: r#"<ram:RateApplicablePercent>19</ram:RateApplicablePercent>"#, to: r#"<ram:RateApplicablePercent>7</ram:RateApplicablePercent>"# },
+        Broken { rules: "BR-25", from: r#"<ram:Name>Lamp</ram:Name>"#, to: r#""# },
+        Broken { rules: "BR-DE-5", from: r#"<ram:PersonName>Sam</ram:PersonName>"#, to: r#""# },
+        Broken { rules: "BR-DE-15", from: r#"<ram:BuyerReference>PO-7</ram:BuyerReference>"#, to: r#""# },
+    ]
+}
+
+test "the valid invoices pass" {
+    assert violated(UBL_INVOICE)? == ""
+    assert violated(CII_INVOICE)? == ""
+}
+
+test "each broken UBL invoice violates exactly its rules" {
+    for c in ubl_cases() {
+        assert UBL_INVOICE.contains(c.from)
+        assert violated(UBL_INVOICE.replace(c.from, c.to))? == c.rules
+    }
+}
+
+test "each broken CII invoice violates exactly its rules" {
+    for c in cii_cases() {
+        assert CII_INVOICE.contains(c.from)
+        assert violated(CII_INVOICE.replace(c.from, c.to))? == c.rules
+    }
+}
+
+test "every rule has a broken invoice" {
+    let covered = ""
+    for c in ubl_cases() { covered.push(" ${c.rules} ") }
+    for rule in all_rules() {
+        assert covered.contains(" ${rule.id} ")
+    }
+}
+
+test "rule ids are unique" {
+    let seen: Set<str> = Set.new()
+    for rule in all_rules() { assert seen.insert(rule.id.clone()) }
+}
+
+test "XRechnung rules leave plain EN 16931 invoices alone" {
+    let plain = UBL_INVOICE.replace("#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0", "").replace("<cbc:BuyerReference>PO-7</cbc:BuyerReference>", "")
+    assert violated(plain)? == ""
+}
+
+test "a VAT difference of exactly 1.00 fails in UBL and passes in CII" {
+    // Move VAT, total and amount due together, so only the VAT calculation is off.
+    let ubl = UBL_INVOICE.replace(">27.55<", ">28.55<").replace(">172.55<", ">173.55<").replace(">100.00</cbc:PayableAmount>", ">101.00</cbc:PayableAmount>")
+    assert violated(ubl)? == "BR-CO-17"
+    let cii = CII_INVOICE.replace(">27.55<", ">28.55<").replace(">172.55<", ">173.55<").replace(">100.00</ram:DuePayableAmount>", ">101.00</ram:DuePayableAmount>")
+    assert violated(cii)? == ""
+    assert violated(cii.replace(">28.55<", ">28.56<").replace(">173.55<", ">173.56<").replace(">101.00</ram:Due", ">101.01</ram:Due"))? == "BR-CO-17"
+}
+
+test "huge amounts are reported, not trapped" {
+    let huge = UBL_INVOICE.replace(">100.00</cbc:LineExtensionAmount>", ">79228162514264337593543950335</cbc:LineExtensionAmount>")
+    let found = check(read(std.bytes.of_str(huge))?)
+    assert found.len() == 1 && found[0].rule == "BR-CO-10" && found[0].detail == TOO_LARGE
+}

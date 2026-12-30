@@ -1,0 +1,39 @@
+/// EN 16931 rules for information every invoice must contain (BR-01 to BR-27, BR-CO-18).
+namespace einvoice
+
+priv fn required_rules() -> Vec<Rule> {
+    [
+        required("BR-01", "An invoice needs a specification identifier (BT-24)", { i => require_text(i.specification) }),
+        required("BR-02", "An invoice needs a number (BT-1)", { i => require_text(i.number) }),
+        required("BR-03", "An invoice needs an issue date (BT-2)", { i => require_text(i.issue_date) }),
+        required("BR-04", "An invoice needs a type code (BT-3)", { i => require_text(i.type_code) }),
+        required("BR-05", "An invoice needs a currency code (BT-5)", { i => require_text(i.currency) }),
+        required("BR-06", "An invoice needs the seller name (BT-27)", { i => require_text(i.seller.name) }),
+        required("BR-07", "An invoice needs the buyer name (BT-44)", { i => require_text(i.buyer.name) }),
+        required("BR-08", "An invoice needs the seller postal address (BG-5)", { i => require(i.seller.has_address, "missing") }),
+        required("BR-09", "The seller address needs a country code (BT-40)", { i => require(!i.seller.has_address || !i.seller.country.is_empty(), "missing") }),
+        required("BR-10", "An invoice needs the buyer postal address (BG-8)", { i => require(i.buyer.has_address, "missing") }),
+        required("BR-11", "The buyer address needs a country code (BT-55)", { i => require(!i.buyer.has_address || !i.buyer.country.is_empty(), "missing") }),
+        required("BR-12", "An invoice needs the sum of line net amounts (BT-106)", { i => require(!i.totals.line_net.is_missing(), "missing") }),
+        required("BR-13", "An invoice needs the total without VAT (BT-109)", { i => require(!i.totals.net.is_missing(), "missing") }),
+        required("BR-14", "An invoice needs the total with VAT (BT-112)", { i => require(!i.totals.gross.is_missing(), "missing") }),
+        required("BR-15", "An invoice needs the amount due for payment (BT-115)", { i => require(!i.totals.due.is_missing(), "missing") }),
+        required("BR-16", "An invoice needs at least one line (BG-25)", { i => require(!i.lines.is_empty(), "no lines found") }),
+        required("BR-CO-18", "An invoice needs at least one VAT breakdown (BG-23)", { i => require(!i.vat_groups.is_empty(), "missing") }),
+        required("BR-21", "Each line needs an identifier (BT-126)", { i => each_line(i, { l => !l.id.is_empty() }) }),
+        required("BR-22", "Each line needs a quantity (BT-129)", { i => each_line(i, { l => !l.quantity.is_missing() }) }),
+        required("BR-23", "Each line needs a unit of measure (BT-130)", { i => each_line(i, { l => !l.unit.is_empty() }) }),
+        required("BR-24", "Each line needs a net amount (BT-131)", { i => each_line(i, { l => !l.net.is_missing() }) }),
+        required("BR-25", "Each line needs an item name (BT-153)", { i => each_line(i, { l => !l.item_name.is_empty() }) }),
+        required("BR-26", "Each line needs an item net price (BT-146)", { i => each_line(i, { l => !l.price.is_missing() }) }),
+        required("BR-27", "The item net price (BT-146) must not be negative", { i => each_line(i, { l => !is_negative(l.price) }) }),
+    ]
+}
+
+priv fn required(id: str, summary: str, check: fn(Invoice) -> Vec<str>) -> Rule {
+    Rule { id: id.clone(), severity: .Error, scope: .En16931, summary: summary.clone(), check }
+}
+
+priv fn is_negative(a: Amount) -> bool {
+    if a is .Value(v) { v.is_negative() } else { false }
+}

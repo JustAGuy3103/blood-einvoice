@@ -1,0 +1,115 @@
+/// UN/CEFACT Cross Industry Invoice (CII) D16B. Every CII element name lives in this file.
+namespace einvoice
+
+pub const CII_NS: str = "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100"
+
+priv const AGREEMENT: str = "SupplyChainTradeTransaction/ApplicableHeaderTradeAgreement"
+priv const SETTLEMENT: str = "SupplyChainTradeTransaction/ApplicableHeaderTradeSettlement"
+priv const LINE_ITEM: str = "IncludedSupplyChainTradeLineItem"
+priv const SUMMATION: str = "SpecifiedTradeSettlementHeaderMonetarySummation"
+
+pub fn read_cii(t: XmlTree) -> Invoice {
+    let settlement = t.find(0, SETTLEMENT)
+    let currency = cii_text(t, settlement, "InvoiceCurrencyCode")
+    Invoice {
+        syntax: .Cii,
+        number: t.text(0, "ExchangedDocument/ID"),
+        issue_date: iso_date(t.text(0, "ExchangedDocument/IssueDateTime/DateTimeString")),
+        type_code: t.text(0, "ExchangedDocument/TypeCode"),
+        buyer_reference: t.text(0, "$AGREEMENT/BuyerReference"),
+        specification: t.text(0, "ExchangedDocumentContext/GuidelineSpecifiedDocumentContextParameter/ID"),
+        has_payment: t.has(0, "$SETTLEMENT/SpecifiedTradeSettlementPaymentMeans"),
+        seller: cii_party(t, "$AGREEMENT/SellerTradeParty"),
+        buyer: cii_party(t, "$AGREEMENT/BuyerTradeParty"),
+        allowances: cii_allowance_charges(t, settlement, false),
+        charges: cii_allowance_charges(t, settlement, true),
+        third_party_payments: [],
+        totals: Totals {
+            line_net: cii_total(t, settlement, "LineTotalAmount"),
+            allowances: cii_total(t, settlement, "AllowanceTotalAmount"),
+            charges: cii_total(t, settlement, "ChargeTotalAmount"),
+            net: cii_total(t, settlement, "TaxBasisTotalAmount"),
+            vat: cii_vat_total(t, currency),
+            gross: cii_total(t, settlement, "GrandTotalAmount"),
+            paid: cii_total(t, settlement, "TotalPrepaidAmount"),
+            rounding: cii_total(t, settlement, "RoundingAmount"),
+            due: cii_total(t, settlement, "DuePayableAmount"),
+        },
+        vat_groups: cii_vat_groups(t, settlement),
+        lines: cii_lines(t),
+        currency,
+    }
+}
+
+priv fn cii_text(t: XmlTree, node: Option<u64>, path: str) -> str {
+    if node is .Some(n) { t.text(n, path) } else { "" }
+}
+
+priv fn cii_total(t: XmlTree, settlement: Option<u64>, name: str) -> Amount {
+    if settlement is .Some(n) { t.amount(n, "$SUMMATION/$name") } else { Amount.Missing }
+}
+
+/// The VAT total in the invoice currency. A second one may give the same VAT in another currency.
+priv fn cii_vat_total(t: XmlTree, currency: str) -> Amount {
+    if t.find(0, "$SETTLEMENT/$SUMMATION") is .Some(sums) {
+        for n in t.children(sums, "TaxTotalAmount") {
+            let unit = t.attr(n, "currencyID")
+            if unit == currency || unit.is_empty() { return Amount.parse(t.own_text(n)) }
+        }
+    }
+    .Missing
+}
+
+priv fn cii_party(t: XmlTree, path: str) -> Party {
+    Party {
+        name: t.text(0, "$path/Name"),
+        has_address: t.has(0, "$path/PostalTradeAddress"),
+        city: t.text(0, "$path/PostalTradeAddress/CityName"),
+        postcode: t.text(0, "$path/PostalTradeAddress/PostcodeCode"),
+        country: t.text(0, "$path/PostalTradeAddress/CountryID"),
+        has_contact: t.has(0, "$path/DefinedTradeContact"),
+        contact_name: cii_contact_name(t, path),
+        contact_phone: t.text(0, "$path/DefinedTradeContact/TelephoneUniversalCommunication/CompleteNumber"),
+        contact_email: t.text(0, "$path/DefinedTradeContact/EmailURIUniversalCommunication/URIID"),
+    }
+}
+
+/// CII allows a person, a department, or both.
+priv fn cii_contact_name(t: XmlTree, path: str) -> str {
+    let person = t.text(0, "$path/DefinedTradeContact/PersonName")
+    if person.is_empty() { t.text(0, "$path/DefinedTradeContact/DepartmentName") } else { person }
+}
+
+priv fn cii_allowance_charges(t: XmlTree, settlement: Option<u64>, charge: bool) -> Vec<Amount> {
+    let .Some(parent) = settlement else { return [] }
+    [t.amount(n, "ActualAmount") for n in t.children(parent, "SpecifiedTradeAllowanceCharge")
+        if is_true(t.text(n, "ChargeIndicator/Indicator")) == charge]
+}
+
+priv fn cii_vat_groups(t: XmlTree, settlement: Option<u64>) -> Vec<VatGroup> {
+    let .Some(parent) = settlement else { return [] }
+    [VatGroup {
+        base: t.amount(n, "BasisAmount"),
+        tax: t.amount(n, "CalculatedAmount"),
+        category: t.text(n, "CategoryCode"),
+        rate: t.amount(n, "RateApplicablePercent"),
+    } for n in t.children(parent, "ApplicableTradeTax")]
+}
+
+priv fn cii_lines(t: XmlTree) -> Vec<Line> {
+    let .Some(transaction) = t.find(0, "SupplyChainTradeTransaction") else { return [] }
+    [Line {
+        id: t.text(n, "AssociatedDocumentLineDocument/LineID"),
+        quantity: t.amount(n, "SpecifiedLineTradeDelivery/BilledQuantity"),
+        unit: attr_at(t, n, "SpecifiedLineTradeDelivery/BilledQuantity", "unitCode"),
+        net: t.amount(n, "SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount"),
+        price: t.amount(n, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount"),
+        item_name: t.text(n, "SpecifiedTradeProduct/Name"),
+    } for n in t.children(transaction, LINE_ITEM)]
+}
+
+/// CII writes `20270131` where UBL writes `2027-01-31`.
+priv fn iso_date(raw: str) -> str {
+    if raw.len() != 8 || !std.text.is_ascii(raw) { return raw.clone() }
+    "${raw[0..4]}-${raw[4..6]}-${raw[6..8]}"
+}

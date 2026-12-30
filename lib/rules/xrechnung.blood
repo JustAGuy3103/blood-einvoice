@@ -1,0 +1,62 @@
+/// The German XRechnung rules (BR-DE-*). Start here when a new XRechnung version is released.
+namespace einvoice
+
+/// The XRechnung version these rules were written for.
+pub const XRECHNUNG_VERSION: str = "3.0"
+
+priv const XRECHNUNG_ID: str = "urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_"
+
+/// Invoice type codes (UNTDID 1001) XRechnung recommends.
+priv const TYPE_CODES: [str; 8] = ["326", "380", "381", "384", "389", "875", "876", "877"]
+
+/// Whether the invoice claims to follow XRechnung, in any version.
+pub fn Invoice.is_xrechnung(i: Invoice) -> bool { i.specification.contains(":xrechnung") }
+
+priv fn xrechnung_rules() -> Vec<Rule> {
+    [
+        german("BR-DE-1", "XRechnung needs payment instructions (BG-16)", { i => require(i.has_payment, "missing") }),
+        german("BR-DE-2", "XRechnung needs a seller contact (BG-6)", { i => require(i.seller.has_contact, "missing") }),
+        german("BR-DE-3", "XRechnung needs the seller city (BT-37)", { i => when(i.seller.has_address, i.seller.city) }),
+        german("BR-DE-4", "XRechnung needs the seller post code (BT-38)", { i => when(i.seller.has_address, i.seller.postcode) }),
+        german("BR-DE-5", "XRechnung needs a seller contact name (BT-41)", { i => when(i.seller.has_contact, i.seller.contact_name) }),
+        german("BR-DE-6", "XRechnung needs a seller contact phone number (BT-42)", { i => when(i.seller.has_contact, i.seller.contact_phone) }),
+        german("BR-DE-7", "XRechnung needs a seller contact email address (BT-43)", { i => when(i.seller.has_contact, i.seller.contact_email) }),
+        german("BR-DE-8", "XRechnung needs the buyer city (BT-52)", { i => when(i.buyer.has_address, i.buyer.city) }),
+        german("BR-DE-9", "XRechnung needs the buyer post code (BT-53)", { i => when(i.buyer.has_address, i.buyer.postcode) }),
+        german("BR-DE-14", "XRechnung needs a rate for each VAT category (BT-119)", missing_rates),
+        german("BR-DE-15", "XRechnung needs a buyer reference (BT-10)", { i => require_text(i.buyer_reference) }),
+        german_warning("BR-DE-17", "XRechnung recommends only some invoice type codes (BT-3)", unusual_type_code),
+        german_warning("BR-DE-21", "The specification identifier (BT-24) should name XRechnung $XRECHNUNG_VERSION", other_version),
+    ]
+}
+
+priv fn german(id: str, summary: str, check: fn(Invoice) -> Vec<str>) -> Rule {
+    Rule { id: id.clone(), severity: .Error, scope: .XRechnung, summary: summary.clone(), check }
+}
+
+priv fn german_warning(id: str, summary: str, check: fn(Invoice) -> Vec<str>) -> Rule {
+    Rule { id: id.clone(), severity: .Warning, scope: .XRechnung, summary: summary.clone(), check }
+}
+
+/// Requires `text` only when its group is there; another rule reports a missing group.
+priv fn when(present: bool, text: str) -> Vec<str> {
+    if present { require_text(text) } else { [] }
+}
+
+priv fn missing_rates(i: Invoice) -> Vec<str> {
+    ["category ${g.category}" for g in i.vat_groups if g.rate.is_missing()]
+}
+
+priv fn unusual_type_code(i: Invoice) -> Vec<str> {
+    if i.type_code.is_empty() { return [] }
+    for code in TYPE_CODES {
+        if code == i.type_code { return [] }
+    }
+    ["found ${i.type_code}"]
+}
+
+/// Accepts the core standard and the official extensions, whose identifiers continue after `#`.
+priv fn other_version(i: Invoice) -> Vec<str> {
+    let core = "$XRECHNUNG_ID$XRECHNUNG_VERSION"
+    require(i.specification == core || i.specification.starts_with("$core#"), "found ${i.specification}")
+}

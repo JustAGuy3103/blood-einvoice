@@ -1,0 +1,92 @@
+/// UBL 2.1 Invoice and CreditNote. Every UBL element name lives in this file.
+namespace einvoice
+
+pub const UBL_INVOICE_NS: str = "urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"
+pub const UBL_CREDIT_NOTE_NS: str = "urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2"
+
+pub fn read_ubl(t: XmlTree) -> Invoice {
+    let credit = t.name(0) == "CreditNote"
+    let currency = t.text(0, "DocumentCurrencyCode")
+    let tax_total = ubl_tax_total(t, currency)
+    // Without a total in the invoice currency, still show the breakdown that is there.
+    let breakdown = if tax_total is .Some(_) { tax_total } else { t.find(0, "TaxTotal") }
+    Invoice {
+        syntax: .Ubl,
+        number: t.text(0, "ID"),
+        issue_date: t.text(0, "IssueDate"),
+        type_code: t.text(0, if credit { "CreditNoteTypeCode" } else { "InvoiceTypeCode" }),
+        buyer_reference: t.text(0, "BuyerReference"),
+        specification: t.text(0, "CustomizationID"),
+        has_payment: t.has(0, "PaymentMeans"),
+        seller: ubl_party(t, "AccountingSupplierParty/Party"),
+        buyer: ubl_party(t, "AccountingCustomerParty/Party"),
+        allowances: ubl_allowance_charges(t, false),
+        charges: ubl_allowance_charges(t, true),
+        third_party_payments: [t.amount(p, "PaidAmount") for p in t.children(0, "PrepaidPayment")],
+        totals: Totals {
+            line_net: t.amount(0, "LegalMonetaryTotal/LineExtensionAmount"),
+            allowances: t.amount(0, "LegalMonetaryTotal/AllowanceTotalAmount"),
+            charges: t.amount(0, "LegalMonetaryTotal/ChargeTotalAmount"),
+            net: t.amount(0, "LegalMonetaryTotal/TaxExclusiveAmount"),
+            vat: if tax_total is .Some(n) { t.amount(n, "TaxAmount") } else { Amount.Missing },
+            gross: t.amount(0, "LegalMonetaryTotal/TaxInclusiveAmount"),
+            paid: t.amount(0, "LegalMonetaryTotal/PrepaidAmount"),
+            rounding: t.amount(0, "LegalMonetaryTotal/PayableRoundingAmount"),
+            due: t.amount(0, "LegalMonetaryTotal/PayableAmount"),
+        },
+        vat_groups: if breakdown is .Some(n) { ubl_vat_groups(t, n) } else { [] },
+        lines: ubl_lines(t, credit),
+        currency,
+    }
+}
+
+/// The VAT total in the invoice currency. A second one may give the same VAT in another currency.
+priv fn ubl_tax_total(t: XmlTree, currency: str) -> Option<u64> {
+    for total in t.children(0, "TaxTotal") {
+        if t.find(total, "TaxAmount") is .Some(n) && t.attr(n, "currencyID") == currency {
+            return .Some(total)
+        }
+    }
+    .None
+}
+
+priv fn ubl_vat_groups(t: XmlTree, tax_total: u64) -> Vec<VatGroup> {
+    [VatGroup {
+        base: t.amount(s, "TaxableAmount"),
+        tax: t.amount(s, "TaxAmount"),
+        category: t.text(s, "TaxCategory/ID"),
+        rate: t.amount(s, "TaxCategory/Percent"),
+    } for s in t.children(tax_total, "TaxSubtotal")]
+}
+
+priv fn ubl_party(t: XmlTree, path: str) -> Party {
+    Party {
+        name: t.text(0, "$path/PartyLegalEntity/RegistrationName"),
+        has_address: t.has(0, "$path/PostalAddress"),
+        city: t.text(0, "$path/PostalAddress/CityName"),
+        postcode: t.text(0, "$path/PostalAddress/PostalZone"),
+        country: t.text(0, "$path/PostalAddress/Country/IdentificationCode"),
+        has_contact: t.has(0, "$path/Contact"),
+        contact_name: t.text(0, "$path/Contact/Name"),
+        contact_phone: t.text(0, "$path/Contact/Telephone"),
+        contact_email: t.text(0, "$path/Contact/ElectronicMail"),
+    }
+}
+
+priv fn ubl_allowance_charges(t: XmlTree, charge: bool) -> Vec<Amount> {
+    [t.amount(n, "Amount") for n in t.children(0, "AllowanceCharge")
+        if is_true(t.text(n, "ChargeIndicator")) == charge]
+}
+
+priv fn ubl_lines(t: XmlTree, credit: bool) -> Vec<Line> {
+    let element = if credit { "CreditNoteLine" } else { "InvoiceLine" }
+    let quantity = if credit { "CreditedQuantity" } else { "InvoicedQuantity" }
+    [Line {
+        id: t.text(n, "ID"),
+        quantity: t.amount(n, quantity),
+        unit: attr_at(t, n, quantity, "unitCode"),
+        net: t.amount(n, "LineExtensionAmount"),
+        price: t.amount(n, "Price/PriceAmount"),
+        item_name: t.text(n, "Item/Name"),
+    } for n in t.children(0, element)]
+}

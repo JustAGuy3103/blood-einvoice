@@ -1,0 +1,32 @@
+/// The command line end to end, with files in memory.
+namespace einvoice_cli
+
+test "a missing file is reported and exits 2" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert check_files(["nope.xml"], false)? == 2
+        assert std.sys.Stdio.Capture.stdout_text()?.starts_with("nope.xml: cannot read:")
+    }
+}
+
+test "the worst file decides the exit code and every file is reported" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        std.sys.write_text("empty.xml", "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\"/>")?
+        assert check_files(["empty.xml"], false)? == 1
+        assert check_files(["nope.xml", "empty.xml"], false)? == 2
+        let out = std.sys.Stdio.Capture.stdout_text()?
+        assert out.contains("empty.xml: FAILED")
+        assert out.contains("error   BR-02: An invoice needs a number (BT-1)")
+    }
+}
+
+test "JSON output is an array of reports" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } {
+        assert check_files(["nope.xml"], true)? == 2
+        let reports = std.json.decode<Vec<Report>>(std.sys.Stdio.Capture.stdout_text()?)?
+        assert reports.len() == 1 && reports[0].status == .Unreadable && reports[0].file == "nope.xml"
+    }
+}
+
+test "no files is a usage error" {
+    provide { std.sys.MemFs, std.sys.Stdio.Capture } { assert check_files([], false)? == 2 }
+}

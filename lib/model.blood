@@ -1,0 +1,92 @@
+/// The syntax-neutral invoice. Readers fill it in and rules inspect it, so neither knows about
+/// the other. Comments name the EN 16931 business term (BT) or group (BG) behind each field.
+namespace einvoice
+
+/// The XML vocabulary an invoice was written in.
+@derive(Copy, Eq, Show)
+pub enum Syntax {
+    Ubl
+    Cii
+}
+
+pub fn Syntax.label(s: Syntax) -> str {
+    match s {
+        .Ubl => "UBL",
+        .Cii => "CII",
+    }
+}
+
+/// A number from the invoice. `Invalid` keeps "present but unreadable" apart from "not there",
+/// so a typo is never reported as a missing field.
+@derive(Copy)
+pub enum Amount {
+    Missing
+    Invalid
+    Value(decimal.Decimal)
+}
+
+pub fn Amount.is_missing(a: Amount) -> bool { a is .Missing }
+
+/// Seller (BG-4) or buyer (BG-7).
+pub struct Party {
+    pub name: str              // BT-27, BT-44
+    pub has_address: bool      // BG-5, BG-8
+    pub city: str              // BT-37, BT-52
+    pub postcode: str          // BT-38, BT-53
+    pub country: str           // BT-40, BT-55
+    pub has_contact: bool      // BG-6
+    pub contact_name: str      // BT-41
+    pub contact_phone: str     // BT-42
+    pub contact_email: str     // BT-43
+}
+
+/// Document totals (BG-22).
+pub struct Totals {
+    pub line_net: Amount       // BT-106
+    pub allowances: Amount     // BT-107
+    pub charges: Amount        // BT-108
+    pub net: Amount            // BT-109
+    pub vat: Amount            // BT-110
+    pub gross: Amount          // BT-112
+    pub paid: Amount           // BT-113
+    pub rounding: Amount       // BT-114
+    pub due: Amount            // BT-115
+}
+
+/// One VAT breakdown entry (BG-23).
+pub struct VatGroup {
+    pub base: Amount           // BT-116
+    pub tax: Amount            // BT-117
+    pub category: str          // BT-118
+    pub rate: Amount           // BT-119
+}
+
+/// One invoice line (BG-25).
+pub struct Line {
+    pub id: str                // BT-126
+    pub quantity: Amount       // BT-129
+    pub unit: str              // BT-130
+    pub net: Amount            // BT-131
+    pub price: Amount          // BT-146
+    pub item_name: str         // BT-153
+}
+
+/// An invoice or credit note. Missing text fields are empty.
+pub struct Invoice {
+    pub syntax: Syntax
+    pub number: str            // BT-1
+    pub issue_date: str        // BT-2
+    pub type_code: str         // BT-3
+    pub currency: str          // BT-5
+    pub buyer_reference: str   // BT-10
+    pub specification: str     // BT-24
+    pub has_payment: bool      // BG-16
+    pub seller: Party
+    pub buyer: Party
+    pub allowances: Vec<Amount>            // BT-92
+    pub charges: Vec<Amount>               // BT-99
+    pub third_party_payments: Vec<Amount>  // BT-DEX-002, XRechnung extension only
+    pub totals: Totals
+    pub vat_groups: Vec<VatGroup>
+    pub lines: Vec<Line>
+}

@@ -1,0 +1,97 @@
+/// What a rule is, and running all of them. The rules themselves live in `rules/`.
+namespace einvoice
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Severity {
+    Error
+    Warning
+}
+
+/// Which invoices a rule applies to.
+@derive(Copy, Eq, Show)
+pub enum Scope {
+    /// Every EN 16931 invoice.
+    En16931
+    /// Only invoices that claim to follow the German XRechnung standard.
+    XRechnung
+}
+
+/// One check. `check` returns a detail for every violation, and nothing when the invoice passes.
+pub struct Rule {
+    pub id: str
+    pub severity: Severity
+    pub scope: Scope
+    pub summary: str
+    pub check: fn(Invoice) -> Vec<str>
+}
+
+/// A violated rule.
+@derive(Eq, Show, std.Json)
+pub struct Finding {
+    pub rule: str
+    pub severity: Severity
+    pub summary: str
+    pub detail: str
+}
+
+/// Every rule, in reporting order. To add a rule, add an entry to one of these lists; a new list
+/// needs one more line here.
+pub fn all_rules() -> Vec<Rule> {
+    let out = format_rules()
+    out.append_move(required_rules())
+    out.append_move(total_rules())
+    out.append_move(xrechnung_rules())
+    out
+}
+
+/// Runs every rule that applies to `invoice`.
+pub fn check(invoice: Invoice) -> Vec<Finding> {
+    let out: Vec<Finding> = []
+    for rule in all_rules() {
+        if !rule.applies_to(invoice) { continue }
+        let run = rule.check
+        for detail in run(invoice) {
+            out.push(Finding {
+                rule: rule.id.clone(),
+                severity: rule.severity,
+                summary: rule.summary.clone(),
+                detail: detail.clone(),
+            })
+        }
+    }
+    out
+}
+
+pub fn Rule.applies_to(rule: Rule, invoice: Invoice) -> bool {
+    match rule.scope {
+        .En16931 => true,
+        .XRechnung => invoice.is_xrechnung(),
+    }
+}
+
+pub fn count(findings: [Finding], severity: Severity) -> u64 {
+    let n: u64 = 0
+    for f in findings {
+        if f.severity == severity { n += 1 }
+    }
+    n
+}
+
+// Helpers shared by the rule lists.
+
+/// One finding when `ok` is false.
+priv fn require(ok: bool, detail: str) -> Vec<str> {
+    if ok { [] } else { [detail.clone()] }
+}
+
+priv fn require_text(text: str) -> Vec<str> { require(!text.is_empty(), "missing") }
+
+/// One finding for each line that fails `ok`.
+priv fn each_line(invoice: Invoice, ok: Line -> bool) -> Vec<str> {
+    [line_label(invoice.lines[i], i) for i in 0..invoice.lines.len() if !ok(invoice.lines[i])]
+}
+
+/// Names a line by its own identifier, or by position when it has none.
+priv fn line_label(line: Line, index: u64) -> str {
+    if line.id.is_empty() { "line at position ${index + 1}" } else { "line ${line.id}" }
+}

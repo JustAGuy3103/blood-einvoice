@@ -1,0 +1,105 @@
+/// Reading: both syntaxes give the same invoice, and bad input fails with a message.
+namespace einvoice
+
+priv fn read_text(source: str) -> Invoice fails { ReadError } { read(std.bytes.of_str(source))? }
+
+priv fn problem(source: str) -> str {
+    try {
+        let _ = read_text(source)?
+        "none"
+    } catch { ReadError { message } => message }
+}
+
+priv fn shown(a: Amount) -> str {
+    match a {
+        .Missing => "missing",
+        .Invalid => "invalid",
+        .Value(v) => v.to_str(),
+    }
+}
+
+/// Everything the model holds except the syntax, as text.
+priv fn summary(i: Invoice) -> str {
+    let out = "${i.number}|${i.issue_date}|${i.type_code}|${i.currency}|${i.buyer_reference}|${i.specification}|${i.has_payment}"
+    for p in [i.seller.clone(), i.buyer.clone()] {
+        out.push("\n${p.name}|${p.has_address}|${p.city}|${p.postcode}|${p.country}|${p.has_contact}|${p.contact_name}|${p.contact_phone}|${p.contact_email}")
+    }
+    let t = i.totals
+    out.push("\n")
+    for a in [t.line_net, t.allowances, t.charges, t.net, t.vat, t.gross, t.paid, t.rounding, t.due] { out.push("${shown(a)} ") }
+    for a in i.allowances { out.push("-${shown(a)}") }
+    for a in i.charges { out.push("+${shown(a)}") }
+    for g in i.vat_groups { out.push("\n${g.category}|${shown(g.rate)}|${shown(g.base)}|${shown(g.tax)}") }
+    for l in i.lines { out.push("\n${l.id}|${shown(l.quantity)}|${l.unit}|${shown(l.net)}|${shown(l.price)}|${l.item_name}") }
+    out
+}
+
+test "UBL and CII give the same invoice" {
+    let ubl = read_text(UBL_INVOICE)?
+    let cii = read_text(CII_INVOICE)?
+    assert ubl.syntax is .Ubl
+    assert cii.syntax is .Cii
+    assert summary(ubl) == summary(cii)
+    assert summary(ubl) == """
+        R-1|2027-01-31|380|EUR|PO-7|urn:cen.eu:en16931:2017#compliant#urn:xeinkauf.de:kosit:xrechnung_3.0|true
+        Seller & Co|true|Berlin|10115|DE|true|Sam|030 1234|sam@example.com
+        Buyer|true|Hamburg|20095|AT|false|||
+        150.00 10.00 5.00 145.00 27.55 172.55 72.56 0.01 100.00 -10.00+5.00
+        S|19|145.00|27.55
+        1|2|H87|100.00|50.00|Chair
+        2|1|H87|50.00|50.00|Lamp
+        """
+}
+
+test "a credit note reads like an invoice" {
+    let credit = UBL_INVOICE.replace("ubl:Invoice", "ubl:CreditNote").replace("xsd:Invoice-2", "xsd:CreditNote-2")
+        .replace("InvoiceTypeCode", "CreditNoteTypeCode").replace("InvoiceLine", "CreditNoteLine").replace("InvoicedQuantity", "CreditedQuantity")
+        .replace("xmlns:ubl:CreditNote", "xmlns:ubl")
+    assert summary(read_text(credit)?) == summary(read_text(UBL_INVOICE)?)
+}
+
+test "a second VAT total in another currency is ignored" {
+    let other = "<cac:TaxTotal><cbc:TaxAmount currencyID=\"USD\">30.00</cbc:TaxAmount></cac:TaxTotal><cac:TaxTotal>"
+    let i = read_text(UBL_INVOICE.replace("<cac:TaxTotal>", other))?
+    assert shown(i.totals.vat) == "27.55"
+    assert i.vat_groups.len() == 1
+}
+
+test "numbers follow xs:decimal" {
+    assert shown(Amount.parse("-12.50")) == "-12.50"
+    assert shown(Amount.parse("+3")) == "3"
+    assert shown(Amount.parse(".5")) == "0.5"
+    assert shown(Amount.parse("158.1250000000")) == "158.1250000000"
+    for bad in ["", ".", "-", "1e3", "1,50", "1.2.3", "1 000", "NaN", "--1", "123456789012345678901234567890"] {
+        assert shown(Amount.parse(bad)) == "invalid"
+    }
+}
+
+test "unusable input is refused with a reason" {
+    assert problem("") == "the file has no XML content"
+    assert problem("%PDF-1.7").starts_with("not valid XML")
+    assert problem("<html></html>").starts_with("not a supported e-invoice: found <html>")
+    assert problem("<Invoice></Invoice>").starts_with("not a supported e-invoice")
+    assert problem("<a><b></a></b>").contains("does not match")
+    assert problem("<a>").contains("never closed")
+    assert problem("<a/><b/>").contains("more than one root")
+    assert problem("<!DOCTYPE a [<!ENTITY x SYSTEM \"file:///etc/passwd\">]><a>&x;</a>").contains("not allowed")
+}
+
+test "a byte order mark is accepted" {
+    assert problem("\u{feff}$UBL_INVOICE") == "none"
+}
+
+test "a cut-off file is always refused, never trapped" {
+    let bytes = std.bytes.of_str(UBL_INVOICE)
+    let accepted: u64 = 0
+    let n: u64 = 0
+    while n < bytes.len() {
+        accepted += try {
+            let _ = read(bytes.view_of()[0..n])?
+            1
+        } catch { ReadError { .. } => 0 }
+        n += 13
+    }
+    assert n > 1000 && accepted == 0
+}

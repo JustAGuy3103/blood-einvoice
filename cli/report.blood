@@ -1,0 +1,64 @@
+/// How results look, as text and as JSON. The field names of `Report` are the JSON format.
+namespace einvoice_cli
+
+@derive(Copy, Eq, Show, std.Json)
+pub enum Status {
+    Ok
+    Failed
+    Unreadable
+}
+
+@derive(std.Json)
+pub struct Report {
+    pub file: str
+    pub status: Status
+    pub number: str
+    pub syntax: str
+    pub message: str
+    pub findings: Vec<einvoice.Finding>
+}
+
+pub fn Report.checked(file: str, invoice: einvoice.Invoice) -> Report {
+    let findings = einvoice.check(invoice)
+    Report {
+        file: file.clone(),
+        status: if einvoice.count(findings, .Error) == 0 { .Ok } else { .Failed },
+        number: invoice.number.clone(),
+        syntax: invoice.syntax.label(),
+        message: "",
+        findings,
+    }
+}
+
+pub fn Report.unreadable(file: str, message: str) -> Report {
+    Report { file: file.clone(), status: .Unreadable, number: "", syntax: "", message: message.clone(), findings: [] }
+}
+
+pub fn Report.exit_code(r: Report) -> u8 {
+    match r.status {
+        .Ok => 0,
+        .Failed => 1,
+        .Unreadable => 2,
+    }
+}
+
+pub fn Report.to_text(r: Report) -> str {
+    if r.status is .Unreadable { return "${r.file}: cannot read: ${r.message}\n" }
+    let errors = einvoice.count(r.findings, .Error)
+    let warnings = einvoice.count(r.findings, .Warning)
+    let verdict = if errors == 0 { "no errors found" } else { "FAILED" }
+    let out = "${r.file}: $verdict (${r.syntax}, invoice ${r.number})\n"
+    for f in r.findings {
+        let level = if f.severity is .Error { "error  " } else { "warning" }
+        out.push("  $level ${f.rule}: ${f.summary}\n")
+        out.push("          ${f.detail}\n")
+    }
+    if !r.findings.is_empty() { out.push("  $errors error(s), $warnings warning(s)\n") }
+    out
+}
+
+pub fn rule_list() -> str {
+    let out = ""
+    for rule in einvoice.all_rules() { out.push("${rule.id}: ${rule.summary}\n") }
+    out
+}

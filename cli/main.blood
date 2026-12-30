@@ -1,0 +1,60 @@
+/// `einvoice check FILE...` and `einvoice rules`.
+namespace einvoice_cli
+
+/// Check EN 16931 e-invoices (XRechnung) in UBL or CII format.
+@derive(cli.Command)
+@cli.Command(name: "einvoice", version: "0.1.0", after_help: "Exit codes: 0 no errors found, 1 errors found, 2 a file could not be read.")
+pub enum Args {
+    @cli.Command(help: "Check one or more invoice files")
+    Check {
+        @cli.Command(help: "Print the result as JSON")
+        json: bool,
+        @cli.Command(positional: true, help: "Invoice XML files")
+        files: Vec<str>,
+    },
+    @cli.Command(help: "List every rule this program checks")
+    Rules,
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try {
+        match cli.parse<Args>(std.os.args())? {
+            .Check { json, files } => check_files(files, json)?,
+            .Rules => {
+                std.sys.Stdio.write_out(rule_list())?
+                0
+            },
+        }
+    } catch {
+        std.sys.IoError { .. } => 2,
+        u => cli.report(u),
+    }
+}
+
+/// Checks every file even when an earlier one fails, and returns the worst exit code.
+priv fn check_files(files: Vec<str>, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    if files.is_empty() {
+        std.sys.Stdio.eprintln("einvoice: no files given, try: einvoice check invoice.xml")
+        return 2
+    }
+    let worst: u8 = 0
+    let reports: Vec<Report> = []
+    for path in files {
+        let report = inspect(path)
+        worst = std.num.max(worst, report.exit_code())
+        if !json { std.sys.Stdio.write_out(report.to_text())? }
+        reports.push(move report)
+    }
+    if json { std.sys.Stdio.write_out("${std.json.encode(reports)}\n")? }
+    worst
+}
+
+priv fn inspect(path: str) -> Report needs { std.sys.Fs } {
+    try {
+        let invoice = einvoice.read(std.sys.Fs.read(path)?)?
+        Report.checked(path, invoice)
+    } catch {
+        einvoice.ReadError { message } => Report.unreadable(path, message),
+        std.sys.IoError { kind, .. } => Report.unreadable(path, std.sys.IoKind.message(kind)),
+    }
+}

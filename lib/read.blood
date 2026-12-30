@@ -1,0 +1,21 @@
+/// Entry point for reading: picks the right reader from the root element.
+namespace einvoice
+
+/// Reads an e-invoice from XML bytes. To support another syntax, add a reader and a case here.
+pub fn read(source: [u8]) -> Invoice fails { ReadError } {
+    let tree = XmlTree.parse(source)?
+    let name = tree.name(0)
+    let ns = tree.root_namespace()
+    if (name == "Invoice" && ns == UBL_INVOICE_NS) || (name == "CreditNote" && ns == UBL_CREDIT_NOTE_NS) {
+        return read_ubl(tree)
+    }
+    if name == "CrossIndustryInvoice" && ns == CII_NS { return read_cii(tree) }
+    fail ReadError { message: "not a supported e-invoice: found <$name>, expected a UBL Invoice, UBL CreditNote or CII CrossIndustryInvoice" }
+}
+
+/// An `xs:boolean`.
+priv fn is_true(text: str) -> bool { text == "true" || text == "1" }
+
+priv fn attr_at(t: XmlTree, node: u64, path: str, name: str) -> str {
+    if t.find(node, path) is .Some(n) { t.attr(n, name) } else { "" }
+}

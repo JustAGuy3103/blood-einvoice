@@ -1,0 +1,8 @@
+/// The `einvoice` command-line program.
+Package {
+    name: "einvoice_cli"
+    version: "0.1.0"
+    entry: "einvoice_cli.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [Dep { name: "einvoice", source: .Path { path: "../lib" } }]
+}

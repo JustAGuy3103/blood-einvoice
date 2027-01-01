@@ -60,6 +60,7 @@ Reading, checking and output do not know about each other, so most updates touch
 | Support another XML format | a new `lib/read_*.blood`, plus one case in `lib/read.blood` |
 | Change the text or JSON output | `cli/report.blood` |
 | Test against newer official invoices | `version` and `folder` in `scripts/official-suite.sh` |
+| Release a new version | `version` in both `package.blood` files and in `cli/main.blood`, plus an entry in `CHANGELOG.md` |
 | Move to a new Blood version | `toolchain` in `workspace.blood`, then `blood pkg update` and `blood rewrite --to X.Y.Z` |
 
 A rule is one entry:
@@ -83,6 +84,10 @@ scripts/official-suite.sh
 ```
 
 GitHub runs all of this on every push and pull request.
+
+## Changes
+
+[CHANGELOG.md](CHANGELOG.md) lists what changed in each version and what does not work.
 
 ## License
 

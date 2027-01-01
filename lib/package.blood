@@ -1,7 +1,7 @@
 /// Read and check EN 16931 e-invoices (XRechnung). Pure: no file, network or clock access.
 Package {
     name: "einvoice"
-    version: "0.1.0"
+    version: "0.1.1"
     caps: []
     deps: [
         Dep { name: "decimal", source: .Blood }

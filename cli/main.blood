@@ -3,7 +3,7 @@ namespace einvoice_cli
 
 /// Check EN 16931 e-invoices (XRechnung) in UBL or CII format.
 @derive(cli.Command)
-@cli.Command(name: "einvoice", version: "0.1.0", after_help: "Exit codes: 0 no errors found, 1 errors found, 2 a file could not be read.")
+@cli.Command(name: "einvoice", version: "0.1.1", after_help: "Exit codes: 0 no errors found, 1 errors found, 2 a file could not be read.")
 pub enum Args {
     @cli.Command(help: "Check one or more invoice files")
     Check {

@@ -30,7 +30,7 @@ invoice.xml: FAILED (UBL, invoice 1234567)
 
 ## Build and use
 
-Needs Blood 0.0.28 and Clang 16 or newer.
+Needs Blood 0.0.30 and Clang 16 or newer.
 
 ```sh
 blood build einvoice_cli.main -o build/einvoice

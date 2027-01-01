@@ -123,6 +123,6 @@ priv fn compare(declared: Amount, calculated: Amount) -> Vec<str> fails { std.Ov
     let .Value(d) = declared else { return [] }
     let .Value(c) = calculated else { return [] }
     // XPath rounds a tie towards positive infinity.
-    let r = c.round_dp_with(2, if c.is_negative() { .HalfTowardZero } else { .HalfAwayFromZero })?
+    let r = c.round_dp(2, if c.is_negative() { .HalfTowardZero } else { .HalfAwayFromZero })?
     if d == r { [] } else { ["declared ${d.to_str()}, calculated ${r.to_str()}"] }
 }
